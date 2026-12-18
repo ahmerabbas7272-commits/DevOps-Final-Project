@@ -20,6 +20,15 @@ spec:
     metadata: { labels: { app: frontend } }
     spec:
       automountServiceAccountToken: false
+      # Use the worker nodes when there are any, and the main server otherwise.
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: { matchExpressions: [{ key: node-role.kubernetes.io/control-plane, operator: DoesNotExist }] }
+      # One pod on each node, so losing a node does not take the site down.
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: frontend } } }
       securityContext: { runAsNonRoot: true, runAsUser: 101 }
       containers:
         - name: frontend

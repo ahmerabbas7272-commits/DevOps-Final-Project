@@ -42,6 +42,10 @@ pipeline {
           if [ "$APPLY" = true ]; then
             terraform apply -input=false workers.tfplan
             terraform output -json worker_ips > worker_ips.json
+            # Forget the nodes whose instances were just removed.
+            kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o json |
+              jq -r --slurpfile keep worker_ips.json '.items[] | (.status.addresses[] | select(.type == "InternalIP").address) as $ip | select($keep[0] | index($ip) == null) | .metadata.name' |
+              xargs -r kubectl delete node
           fi
         '''
       }

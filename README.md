@@ -53,7 +53,7 @@ Nothing else is done by hand. The passwords are generated on the server; show th
 | `/grafana/` | Grafana |
 | `/prometheus/` | Prometheus |
 
-**Change the server configuration, or add EC2 workers.** Run the `susms-infrastructure` job in Jenkins. The worker stages need an IAM role with EC2 permissions attached to the server, and are skipped without one.
+**Change the server configuration, or add EC2 workers.** Run the `susms-infrastructure` job in Jenkins. The worker stages need an IAM role with EC2 permissions attached to the server, and are skipped without one. The frontend and Grafana move to the workers with the next release.
 
 If the server's public address changes after a stop and start, run `bootstrap.sh` again. An Elastic IP avoids this.
 
