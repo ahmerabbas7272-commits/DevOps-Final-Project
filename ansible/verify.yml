@@ -24,11 +24,12 @@
         node_ip: "{{ ((nodes.stdout | from_json)['items'][0].status.addresses | selectattr('type', 'eq', 'InternalIP') | first).address }}"
 
     - name: Check that Prometheus collects from every source
-      ansible.builtin.uri: { url: "{{ prometheus }}/query?query=min%20by%20(job)(up)" }
-      register: up
+      ansible.builtin.uri: { url: "{{ prometheus }}/targets?state=active" }
+      register: targets
       until: >-
-        up.status == 200 and
-        (up.json.data.result | selectattr('value.1', 'eq', '1') | map(attribute='metric.job') | sort) == wanted
+        targets.status == 200 and
+        (targets.json.data.activeTargets | rejectattr('health', 'eq', 'up') | length) == 0 and
+        (targets.json.data.activeTargets | map(attribute='labels.job') | unique | sort) == wanted
       retries: 20
       delay: 6
 

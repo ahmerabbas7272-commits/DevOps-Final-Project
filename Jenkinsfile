@@ -85,10 +85,8 @@ pipeline {
             # Coverage paths are relative to each part. SonarQube wants them relative to the repository.
             sed -i 's#^SF:#SF:backend/#' reports/backend/lcov.info
             sed -i 's#^SF:#SF:frontend/#' reports/frontend/lcov.info
-            docker run --rm --network host -u "$(id -u):$(id -g)" -e SONAR_TOKEN \
-              -e SONAR_HOST_URL=http://localhost:9000/sonarqube -e SONAR_USER_HOME=/tmp/sonar \
-              -v "$WORKSPACE:/usr/src" sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0 \
-              -Dsonar.working.directory=.scannerwork -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=600
+            SONAR_HOST_URL=http://localhost:9000/sonarqube sonar-scanner \
+              -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=600
           '''
         }
       }
@@ -202,7 +200,7 @@ pipeline {
       sh '''
         for image in backend migrate frontend; do docker rmi $REGISTRY/susms-$image:$TAG 2>/dev/null || true; done
         docker image prune -f >/dev/null
-        docker builder prune -f --keep-storage 4GB >/dev/null 2>&1 || true
+        docker builder prune -f --keep-storage 2GB >/dev/null 2>&1 || true
       '''
     }
   }

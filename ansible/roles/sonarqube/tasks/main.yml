@@ -96,3 +96,16 @@
         dest: "{{ secrets_dir }}/sonar_token"
         content: "{{ sonar_token.json.token }}"
         mode: "0600"
+
+- name: Install the SonarQube scanner
+  ansible.builtin.unarchive:
+    src: "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-{{ sonar_scanner_version }}.zip"
+    dest: /opt
+    remote_src: true
+    creates: "/opt/sonar-scanner-{{ sonar_scanner_version }}/bin/sonar-scanner"
+
+- name: Put the scanner on the path
+  ansible.builtin.file:
+    src: "/opt/sonar-scanner-{{ sonar_scanner_version }}/bin/sonar-scanner"
+    dest: /usr/local/bin/sonar-scanner
+    state: link

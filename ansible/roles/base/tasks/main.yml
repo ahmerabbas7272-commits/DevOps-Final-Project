@@ -8,8 +8,12 @@
 
 - name: Install Docker, Terraform and tools
   ansible.builtin.apt:
-    name: [docker.io, docker-buildx, docker-compose-v2, terraform, nginx, openssl, jq]
+    name: [docker.io, docker-buildx, docker-compose-v2, terraform, nginx, openssl, jq, unzip]
     update_cache: true
+
+- name: Delete downloaded package files
+  ansible.builtin.apt: { clean: true }
+  changed_when: false
 
 - name: Create the secrets folder
   ansible.builtin.file:
