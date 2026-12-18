@@ -9,6 +9,8 @@
       # nginx on the server already routes port 80.
       disable: [traefik, servicelb]
       write-kubeconfig-mode: "0600"
+      # Delete unused images early, because the disk is small and shared with the build tools.
+      kubelet-arg: [image-gc-high-threshold=75, image-gc-low-threshold=65]
   register: k3s_config
 
 - name: Use the local image registry

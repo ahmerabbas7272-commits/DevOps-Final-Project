@@ -200,7 +200,7 @@ pipeline {
       sh '''
         for image in backend migrate frontend; do docker rmi $REGISTRY/susms-$image:$TAG 2>/dev/null || true; done
         docker image prune -f >/dev/null
-        docker builder prune -f --keep-storage 2GB >/dev/null 2>&1 || true
+        docker builder prune -af --max-used-space 2GB | tail -1
       '''
     }
   }
