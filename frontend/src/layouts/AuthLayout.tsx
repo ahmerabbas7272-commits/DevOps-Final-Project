@@ -52,6 +52,7 @@ export const AuthLayout = ({ title, description, children }: { title: string; de
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="text-ink-2 mt-1.5 mb-8 leading-relaxed">{description}</p>
           {children}
+          <p className="text-ink-2 mt-10 text-center text-sm">Deployed automatically with Jenkins and Kubernetes</p>
         </div>
       </main>
     </div>
