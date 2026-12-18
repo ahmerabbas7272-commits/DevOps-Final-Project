@@ -1,0 +1,26 @@
+# Secrets: only .env.example is committed
+.env
+.env.*
+!.env.example
+
+node_modules/
+dist/
+coverage/
+uploads/
+*.tsbuildinfo
+*.log
+
+# Pipeline and tool output
+reports/
+test-results/
+playwright-report/
+e2e/results/
+.scannerwork/
+.terraform/
+*.tfstate*
+*.tfplan
+*.pem
+.DS_Store
+.idea/
+.vscode/
+.claude/

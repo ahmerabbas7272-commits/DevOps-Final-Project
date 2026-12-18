@@ -1,0 +1,60 @@
+- name: Create the k3s configuration folder
+  ansible.builtin.file: { path: /etc/rancher/k3s, state: directory, mode: "0755" }
+
+- name: Configure k3s
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/config.yaml
+    mode: "0600"
+    content: |
+      # nginx on the server already routes port 80.
+      disable: [traefik, servicelb]
+      write-kubeconfig-mode: "0600"
+  register: k3s_config
+
+- name: Use the local image registry
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/registries.yaml
+    mode: "0600"
+    content: |
+      mirrors:
+        "localhost:5001":
+          endpoint: ["http://localhost:5001"]
+  register: k3s_registries
+
+- name: Download the k3s installer
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version }}/install.sh"
+    dest: /usr/local/src/k3s-install.sh
+    mode: "0700"
+
+- name: Install k3s (Kubernetes)
+  ansible.builtin.command: /usr/local/src/k3s-install.sh
+  environment: { INSTALL_K3S_VERSION: "{{ k3s_version }}" }
+  args: { creates: /usr/local/bin/k3s }
+  register: k3s_install
+
+- name: Restart k3s if its configuration changed later
+  ansible.builtin.systemd_service: { name: k3s, state: restarted }
+  when: not k3s_install.changed and (k3s_config.changed or k3s_registries.changed)
+
+- name: Wait until the node is ready
+  ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=120s
+  register: node_ready
+  until: node_ready.rc == 0
+  retries: 12
+  delay: 5
+  changed_when: false
+
+# Two addresses: this server, and the private network for worker nodes. Never the internet.
+- name: Run the image registry
+  community.docker.docker_compose_v2:
+    project_name: registry
+    definition:
+      services:
+        registry:
+          image: registry:3
+          environment: { OTEL_TRACES_EXPORTER: none }
+          ports: ["127.0.0.1:5001:5000", "{{ private_ip }}:5001:5000"]
+          volumes: ["data:/var/lib/registry"]
+          restart: unless-stopped
+      volumes: { data: }

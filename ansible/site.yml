@@ -1,0 +1,37 @@
+# Installs and configures every tool on the main server. Started by bootstrap.sh,
+# and again by the "susms-infrastructure" Jenkins job whenever the configuration changes.
+- name: Configure the CI/CD server
+  hosts: control
+  become: true
+  vars:
+    secrets_dir: /etc/susms/secrets
+    private_ip: "{{ ansible_facts['default_ipv4']['address'] }}"
+    repo_url: https://github.com/ahmerabbas7272-commits/DevOps-Final-Project.git
+  pre_tasks:
+    - name: Ask AWS for a metadata token
+      ansible.builtin.uri:
+        url: http://169.254.169.254/latest/api/token
+        method: PUT
+        headers: { X-aws-ec2-metadata-token-ttl-seconds: "60" }
+        return_content: true
+      register: imds_token
+      tags: always
+
+    - name: Look up the public address
+      ansible.builtin.uri:
+        url: http://169.254.169.254/latest/meta-data/public-ipv4
+        headers: { X-aws-ec2-metadata-token: "{{ imds_token.content }}" }
+        return_content: true
+      register: imds_ip
+      tags: always
+
+    - name: Set the public URL
+      ansible.builtin.set_fact:
+        public_url: "http://{{ imds_ip.content }}"
+      tags: always
+  roles:
+    - base
+    - k3s
+    - sonarqube
+    - { role: jenkins, tags: jenkins }
+    - nginx

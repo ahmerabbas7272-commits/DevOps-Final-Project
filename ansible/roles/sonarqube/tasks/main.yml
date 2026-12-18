@@ -1,0 +1,98 @@
+- name: Generate passwords
+  ansible.builtin.set_fact:
+    sonar_db_password: "{{ lookup('password', secrets_dir + '/sonar_db length=32 chars=ascii_letters,digits') }}"
+    # SonarQube insists on every kind of character. The fixed ending guarantees them.
+    sonar_admin_password: "{{ lookup('password', secrets_dir + '/sonar_admin_random length=24 chars=ascii_letters,digits') }}-aA1"
+  no_log: true
+
+- name: Store the administrator password
+  ansible.builtin.copy:
+    dest: "{{ secrets_dir }}/sonar_admin"
+    content: "{{ sonar_admin_password }}"
+    mode: "0600"
+  no_log: true
+
+- name: Run SonarQube and its database
+  community.docker.docker_compose_v2:
+    project_name: sonarqube
+    definition:
+      services:
+        db:
+          image: postgres:17-alpine
+          environment: { POSTGRES_USER: sonar, POSTGRES_PASSWORD: "{{ sonar_db_password }}", POSTGRES_DB: sonar }
+          volumes: ["db:/var/lib/postgresql/data"]
+          healthcheck: { test: ["CMD", "pg_isready", "-U", "sonar"], interval: 5s, retries: 20 }
+          restart: unless-stopped
+        sonarqube:
+          image: sonarqube:26.12.0.136340-community
+          depends_on: { db: { condition: service_healthy } }
+          environment:
+            SONAR_JDBC_URL: jdbc:postgresql://db:5432/sonar
+            SONAR_JDBC_USERNAME: sonar
+            SONAR_JDBC_PASSWORD: "{{ sonar_db_password }}"
+            SONAR_WEB_CONTEXT: /sonarqube
+            SONAR_WEB_JAVAOPTS: -Xmx512m -Xms128m
+            SONAR_CE_JAVAOPTS: -Xmx640m -Xms128m
+            SONAR_SEARCH_JAVAOPTS: -Xmx512m -Xms512m
+            SONAR_TELEMETRY_ENABLE: "false"
+          ports: ["127.0.0.1:9000:9000"]
+          volumes: ["data:/opt/sonarqube/data", "extensions:/opt/sonarqube/extensions"]
+          ulimits: { nofile: 131072 }
+          restart: unless-stopped
+      volumes: { db: , data: , extensions: }
+  no_log: true
+
+- name: Wait for SonarQube to start
+  ansible.builtin.uri: { url: http://localhost:9000/sonarqube/api/system/status, return_content: true }
+  register: sonar_status
+  until: sonar_status.status == 200 and sonar_status.json.status == 'UP'
+  retries: 90
+  delay: 5
+
+- name: Check whether the generated password already works
+  ansible.builtin.uri:
+    url: http://localhost:9000/sonarqube/api/authentication/validate
+    url_username: admin
+    url_password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 401]
+  register: sonar_login
+  no_log: true
+
+- name: Replace the default administrator password
+  ansible.builtin.uri:
+    url: http://localhost:9000/sonarqube/api/users/change_password
+    method: POST
+    url_username: admin
+    url_password: admin
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { login: admin, previousPassword: admin, password: "{{ sonar_admin_password }}" }
+    status_code: 204
+  when: not (sonar_login.json.valid | default(false))
+  no_log: true
+
+- name: Look for the Jenkins access token
+  ansible.builtin.stat: { path: "{{ secrets_dir }}/sonar_token" }
+  register: sonar_token_file
+
+- name: Create the Jenkins access token
+  when: not sonar_token_file.stat.exists
+  no_log: true
+  block:
+    - name: Ask SonarQube for a token
+      ansible.builtin.uri:
+        url: http://localhost:9000/sonarqube/api/user_tokens/generate
+        method: POST
+        url_username: admin
+        url_password: "{{ sonar_admin_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body: { name: "jenkins-{{ ansible_facts['date_time']['epoch'] }}", type: GLOBAL_ANALYSIS_TOKEN }
+      register: sonar_token
+
+    - name: Store the token
+      ansible.builtin.copy:
+        dest: "{{ secrets_dir }}/sonar_token"
+        content: "{{ sonar_token.json.token }}"
+        mode: "0600"

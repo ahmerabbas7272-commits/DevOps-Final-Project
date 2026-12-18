@@ -1,0 +1,61 @@
+- name: Add the HashiCorp package source
+  ansible.builtin.deb822_repository:
+    name: hashicorp
+    uris: https://apt.releases.hashicorp.com
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: main
+    signed_by: https://apt.releases.hashicorp.com/gpg
+
+- name: Install Docker, Terraform and tools
+  ansible.builtin.apt:
+    name: [docker.io, docker-buildx, docker-compose-v2, terraform, nginx, openssl, jq]
+    update_cache: true
+
+- name: Create the secrets folder
+  ansible.builtin.file:
+    path: "{{ secrets_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Create a 4 GB swap file
+  ansible.builtin.shell: fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile
+  args: { creates: /swapfile }
+
+- name: Keep the swap file across restarts
+  ansible.posix.mount:
+    path: none
+    src: /swapfile
+    fstype: swap
+    opts: sw
+    state: present
+
+- name: Turn the swap file on
+  ansible.builtin.command: swapon /swapfile
+  when: ansible_facts['swaptotal_mb'] == 0
+  changed_when: true
+
+- name: Set kernel limits (SonarQube's search engine needs the first)
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-susms.conf
+  loop:
+    - { key: vm.max_map_count, value: "262144" }
+    - { key: vm.swappiness, value: "10" }
+
+- name: Limit container log size
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: '{"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}}'
+    mode: "0644"
+  register: docker_config
+
+- name: Restart Docker if its configuration changed
+  ansible.builtin.systemd_service: { name: docker, state: restarted, enabled: true }
+  when: docker_config.changed
+
+- name: Install the command that shows every login
+  ansible.builtin.template:
+    src: susms-credentials.sh.j2
+    dest: /usr/local/sbin/susms-credentials
+    mode: "0700"

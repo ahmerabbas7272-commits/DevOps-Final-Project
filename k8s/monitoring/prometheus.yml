@@ -1,0 +1,53 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files: [/etc/prometheus/alerts.yml]
+
+scrape_configs:
+  - job_name: prometheus
+    metrics_path: /prometheus/metrics
+    static_configs: [{ targets: ["localhost:9090"] }]
+
+  # Every pod that asks for it with the prometheus.io annotations: the SUSMS API.
+  - job_name: pods
+    kubernetes_sd_configs: [{ role: pod }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape], regex: "true", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_phase], regex: Running, action: keep }
+      - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        regex: (.+);(.+)
+        replacement: $1:$2
+        target_label: __address__
+      # One target per pod, not one per container port.
+      - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep }
+      - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+      - { source_labels: [__meta_kubernetes_pod_label_app], target_label: app }
+      - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+
+  - job_name: node-exporter
+    kubernetes_sd_configs: [{ role: node }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_node_address_InternalIP], replacement: "$1:9100", target_label: __address__ }
+      - { source_labels: [__meta_kubernetes_node_name], target_label: node }
+
+  - job_name: containers
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    # k3s signs each kubelet certificate with a CA of its own.
+    tls_config: { insecure_skip_verify: true }
+    authorization: { credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token }
+    kubernetes_sd_configs: [{ role: node }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_node_name], target_label: node }
+
+  - job_name: kube-state-metrics
+    static_configs: [{ targets: ["kube-state-metrics:8080"] }]
+
+  # Jenkins runs on the server itself, beside the cluster.
+  - job_name: jenkins
+    metrics_path: /jenkins/prometheus/
+    kubernetes_sd_configs: [{ role: node }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane], regex: "true", action: keep }
+      - { source_labels: [__meta_kubernetes_node_address_InternalIP], replacement: "$1:8080", target_label: __address__ }

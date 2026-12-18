@@ -1,0 +1,2 @@
+namespace: susms
+resources: [mysql.yaml]

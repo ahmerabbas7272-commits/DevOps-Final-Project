@@ -1,0 +1,149 @@
+- name: Add the Jenkins package source
+  ansible.builtin.deb822_repository:
+    name: jenkins
+    uris: https://pkg.jenkins.io/debian-stable
+    suites: binary/
+    signed_by: https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
+
+- name: Install Java
+  ansible.builtin.apt: { name: [openjdk-21-jre-headless, fontconfig], update_cache: true }
+
+- name: Create the Jenkins service settings folder
+  ansible.builtin.file: { path: /etc/systemd/system/jenkins.service.d, state: directory, mode: "0755" }
+
+# Written before the package is installed, so the manual setup wizard never appears.
+- name: Configure the Jenkins service
+  ansible.builtin.template:
+    src: override.conf.j2
+    dest: /etc/systemd/system/jenkins.service.d/override.conf
+    mode: "0644"
+  notify: Restart Jenkins
+
+# Nothing may start Jenkins before its configuration and plugins are in place.
+- name: Install Jenkins
+  ansible.builtin.apt: { name: jenkins, policy_rc_d: 101 }
+
+- name: Let Jenkins use Docker
+  ansible.builtin.user: { name: jenkins, groups: docker, append: true }
+  notify: Restart Jenkins
+
+- name: Create the Jenkins folders
+  ansible.builtin.file:
+    path: "/var/lib/jenkins/{{ item }}"
+    state: directory
+    owner: jenkins
+    group: jenkins
+    mode: "0700"
+  loop: [casc, casc-secrets, .kube, .ssh, plugins, terraform, trivy-cache]
+
+- name: Generate the administrator password
+  ansible.builtin.set_fact:
+    jenkins_admin_password: "{{ lookup('password', secrets_dir + '/jenkins_admin length=24 chars=ascii_letters,digits') }}"
+  no_log: true
+
+- name: Give Jenkins its secrets
+  ansible.builtin.copy:
+    remote_src: true
+    src: "{{ item.src }}"
+    dest: "/var/lib/jenkins/{{ item.dest }}"
+    owner: jenkins
+    group: jenkins
+    mode: "0600"
+  loop:
+    - { src: "{{ secrets_dir }}/jenkins_admin", dest: casc-secrets/JENKINS_ADMIN_PASSWORD }
+    - { src: "{{ secrets_dir }}/sonar_token", dest: casc-secrets/SONAR_TOKEN }
+    - { src: /etc/rancher/k3s/k3s.yaml, dest: .kube/config }
+    - { src: /var/lib/rancher/k3s/server/node-token, dest: .kube/node-token }
+  notify: Restart Jenkins
+
+- name: Create the key Jenkins uses to reach worker nodes
+  ansible.builtin.command: runuser -u jenkins -- ssh-keygen -q -t ed25519 -N "" -C jenkins@susms -f /var/lib/jenkins/.ssh/id_ed25519
+  args: { creates: /var/lib/jenkins/.ssh/id_ed25519 }
+
+- name: Configure Jenkins as code
+  ansible.builtin.template:
+    src: jenkins.yaml.j2
+    dest: /var/lib/jenkins/casc/jenkins.yaml
+    owner: jenkins
+    group: jenkins
+    mode: "0600"
+  notify: Restart Jenkins
+
+- name: List the plugins
+  ansible.builtin.copy:
+    dest: /var/lib/jenkins/plugins.txt
+    content: |
+      configuration-as-code
+      job-dsl
+      workflow-aggregator
+      pipeline-graph-view
+      git
+      github
+      credentials-binding
+      plain-credentials
+      junit
+      timestamper
+      prometheus
+    mode: "0644"
+  register: plugin_list
+
+- name: Install the plugins
+  when: plugin_list.changed
+  notify: Restart Jenkins
+  block:
+    - name: Find the latest plugin installer
+      ansible.builtin.uri: { url: https://api.github.com/repos/jenkinsci/plugin-installation-manager-tool/releases/latest }
+      register: plugin_tool
+
+    - name: Download the plugin installer
+      ansible.builtin.get_url:
+        url: "{{ (plugin_tool.json.assets | selectattr('name', 'match', '.*\\.jar$') | first).browser_download_url }}"
+        dest: /usr/local/share/jenkins-plugin-manager.jar
+        mode: "0644"
+
+    - name: Download the plugins
+      ansible.builtin.command: >-
+        java -jar /usr/local/share/jenkins-plugin-manager.jar --war /usr/share/java/jenkins.war
+        --plugin-file /var/lib/jenkins/plugins.txt --plugin-download-directory /var/lib/jenkins/plugins
+      changed_when: true
+  rescue:
+    # Otherwise the next run would think the plugins are installed.
+    - name: Forget the plugin list
+      ansible.builtin.file: { path: /var/lib/jenkins/plugins.txt, state: absent }
+
+    - name: Stop here
+      ansible.builtin.fail: { msg: The Jenkins plugins could not be installed. }
+
+- name: Hand the plugins to Jenkins
+  ansible.builtin.file: { path: /var/lib/jenkins/plugins, owner: jenkins, group: jenkins, recurse: true }
+
+# Lets one Jenkins job re-apply this playbook, always from the main branch on GitHub.
+- name: Install the provisioning command
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/susms-provision
+    mode: "0755"
+    content: |
+      #!/bin/bash
+      # Jenkins itself is skipped: restarting it would stop the job that runs this.
+      exec /opt/susms/bootstrap.sh --skip-tags jenkins
+
+- name: Allow Jenkins to run only that command as root
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/jenkins
+    content: "jenkins ALL=(root) NOPASSWD: /usr/local/sbin/susms-provision \"\"\n"
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Start Jenkins
+  ansible.builtin.systemd_service: { name: jenkins, state: started, enabled: true, daemon_reload: true }
+  register: jenkins_start
+
+- name: Apply configuration changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Jenkins
+  ansible.builtin.uri: { url: http://localhost:8080/jenkins/login }
+  register: jenkins_up
+  until: jenkins_up.status == 200
+  retries: 60
+  delay: 5

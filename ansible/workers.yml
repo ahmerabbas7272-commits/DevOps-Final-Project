@@ -1,0 +1,36 @@
+# Joins the EC2 instances made by Terraform to the cluster.
+# Run by the "susms-infrastructure" Jenkins job, which writes the inventory.
+- name: Join worker nodes
+  hosts: workers
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Wait for the server to start
+      ansible.builtin.wait_for_connection: { timeout: 300 }
+
+    - name: Create the k3s configuration folder
+      ansible.builtin.file: { path: /etc/rancher/k3s, state: directory, mode: "0755" }
+
+    - name: Pull images from the main server's registry
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/registries.yaml
+        mode: "0600"
+        content: |
+          mirrors:
+            "localhost:5001":
+              endpoint: ["http://{{ control_ip }}:5001"]
+
+    - name: Download the k3s installer
+      ansible.builtin.get_url:
+        url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version }}/install.sh"
+        dest: /usr/local/src/k3s-install.sh
+        mode: "0700"
+
+    - name: Join the cluster
+      ansible.builtin.command: /usr/local/src/k3s-install.sh agent
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+        K3S_URL: "https://{{ control_ip }}:6443"
+        K3S_TOKEN: "{{ lookup('file', lookup('env', 'HOME') + '/.kube/node-token') }}"
+      args: { creates: /usr/local/bin/k3s }
+      no_log: true

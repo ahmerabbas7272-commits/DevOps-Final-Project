@@ -1,0 +1,64 @@
+# Managed by Ansible. Changes made in the Jenkins interface are lost at the next restart.
+jenkins:
+  systemMessage: "SUSMS CI/CD. Everything here is configured from the Git repository."
+  # One build at a time, which suits this server and keeps releases in order.
+  numExecutors: 1
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything: { allowAnonymousRead: false }
+  globalNodeProperties:
+    - envVars:
+        env:
+          - { key: PUBLIC_URL, value: "{{ public_url }}" }
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string: { scope: GLOBAL, id: sonar-token, secret: "${SONAR_TOKEN}", description: SonarQube analysis token }
+
+unclassified:
+  location:
+    url: "{{ public_url }}/jenkins/"
+  timestamper:
+    allPipelines: true
+
+jobs:
+  - script: |
+      pipelineJob('susms-pipeline') {
+        displayName('SUSMS: test, scan, build, deploy')
+        properties {
+          disableConcurrentBuilds()
+          pipelineTriggers {
+            triggers {
+              pollSCM { scmpoll_spec('H/2 * * * *') }
+              githubPush()
+            }
+          }
+        }
+        definition {
+          cpsScm {
+            scm { git { remote { url('{{ repo_url }}') }; branch('*/main') } }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }
+      pipelineJob('susms-infrastructure') {
+        displayName('SUSMS: servers and tools')
+        properties { disableConcurrentBuilds() }
+        parameters {
+          choiceParam('WORKERS', ['0', '1', '2'], 'EC2 worker instances that should exist. Each one uses AWS credit while it runs. 0 removes them.')
+          booleanParam('APPLY', false, 'Make the AWS changes. Leave off to only see the plan.')
+        }
+        definition {
+          cpsScm {
+            scm { git { remote { url('{{ repo_url }}') }; branch('*/main') } }
+            scriptPath('jenkins/infrastructure.Jenkinsfile')
+          }
+        }
+      }

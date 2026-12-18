@@ -1,0 +1,50 @@
+# Proves that monitoring really works after a release. Run by the Jenkins pipeline.
+- name: Verify monitoring
+  hosts: control
+  gather_facts: false
+  vars:
+    wanted: [containers, jenkins, kube-state-metrics, node-exporter, pods, prometheus]
+  tasks:
+    - name: Find the server's address
+      ansible.builtin.command: kubectl get node -l node-role.kubernetes.io/control-plane -o json
+      register: nodes
+      changed_when: false
+
+    - name: Read the Grafana login
+      ansible.builtin.command: kubectl -n monitoring get secret grafana-admin -o json
+      register: grafana_secret
+      changed_when: false
+      no_log: true
+
+    - name: Set the addresses
+      ansible.builtin.set_fact:
+        prometheus: "http://{{ node_ip }}:30090/prometheus/api/v1"
+        grafana: "http://{{ node_ip }}:30300/grafana/api"
+      vars:
+        node_ip: "{{ ((nodes.stdout | from_json)['items'][0].status.addresses | selectattr('type', 'eq', 'InternalIP') | first).address }}"
+
+    - name: Check that Prometheus collects from every source
+      ansible.builtin.uri: { url: "{{ prometheus }}/query?query=min%20by%20(job)(up)" }
+      register: up
+      until: >-
+        up.status == 200 and
+        (up.json.data.result | selectattr('value.1', 'eq', '1') | map(attribute='metric.job') | sort) == wanted
+      retries: 20
+      delay: 6
+
+    - name: Check that Grafana is healthy, has the dashboard and can query Prometheus
+      ansible.builtin.uri:
+        url: "{{ grafana }}/{{ item }}"
+        url_username: "{{ (grafana_secret.stdout | from_json).data.GF_SECURITY_ADMIN_USER | b64decode }}"
+        url_password: "{{ (grafana_secret.stdout | from_json).data.GF_SECURITY_ADMIN_PASSWORD | b64decode }}"
+        force_basic_auth: true
+      register: answer
+      until: answer.status == 200
+      retries: 10
+      delay: 5
+      loop: [health, dashboards/uid/susms, "datasources/proxy/uid/prometheus/api/v1/query?query=up"]
+      no_log: true
+
+    - name: Show what is monitored
+      ansible.builtin.debug:
+        msg: "Prometheus collects from: {{ wanted | join(', ') }}"

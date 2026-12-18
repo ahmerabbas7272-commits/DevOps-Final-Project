@@ -1,0 +1,6 @@
+namespace: susms
+resources: [backend.yaml, frontend.yaml]
+configMapGenerator:
+  # The generated name changes with the content, so a config change also rolls out the pods.
+  - name: frontend-nginx
+    files: [nginx.conf]

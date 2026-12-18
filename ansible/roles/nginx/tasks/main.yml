@@ -1,0 +1,26 @@
+- name: Generate the Prometheus password
+  ansible.builtin.set_fact:
+    prometheus_password: "{{ lookup('password', secrets_dir + '/prometheus length=24 chars=ascii_letters,digits') }}"
+  no_log: true
+
+# Prometheus has no login of its own.
+- name: Create the Prometheus login
+  ansible.builtin.shell: |
+    hash=$(openssl passwd -6 -stdin < {{ secrets_dir }}/prometheus) &&
+    install -m 640 -o root -g www-data /dev/null /etc/nginx/prometheus.htpasswd &&
+    echo "admin:$hash" > /etc/nginx/prometheus.htpasswd
+  args: { creates: /etc/nginx/prometheus.htpasswd }
+
+- name: Configure the single public entrance
+  ansible.builtin.template:
+    src: susms.conf.j2
+    dest: /etc/nginx/sites-available/default
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Check the nginx configuration
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Start nginx
+  ansible.builtin.systemd_service: { name: nginx, state: started, enabled: true }

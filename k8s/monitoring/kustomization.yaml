@@ -1,0 +1,9 @@
+namespace: monitoring
+resources: [prometheus.yaml, grafana.yaml, exporters.yaml]
+configMapGenerator:
+  - name: prometheus-config
+    files: [prometheus.yml, alerts.yml]
+  - name: grafana-provisioning
+    files: [datasource.yml, dashboards.yml]
+  - name: grafana-dashboards
+    files: [susms.json]

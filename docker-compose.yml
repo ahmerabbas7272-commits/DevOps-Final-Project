@@ -1,0 +1,97 @@
+name: susms
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  # "mysql" is the service name below, resolved by Docker's internal DNS.
+  DATABASE_URL: mysql://${MYSQL_USER:?Create .env first, see README}:${MYSQL_PASSWORD:?Create .env first, see README}@mysql:3306/${MYSQL_DATABASE:-smart_university_db}
+  JWT_SECRET: ${JWT_SECRET:?Create .env first, see README}
+  APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
+
+services:
+  mysql:
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-smart_university_db}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Create .env first, see README}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks: [data]
+    healthcheck:
+      # A real query over TCP: it only succeeds once first-time initialisation has finished.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER -e 'SELECT 1' $$MYSQL_DATABASE"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  # Runs once per start and exits. Keeping it separate means migrations never run
+  # in parallel, however many backend replicas there are.
+  migrate:
+    build:
+      context: ./backend
+      target: migrate
+    image: susms-migrate
+    environment:
+      <<: *backend-env
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+    networks: [data]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build:
+      context: ./backend
+      target: runtime
+    image: susms-backend
+    environment:
+      <<: *backend-env
+      PORT: 5000
+      JWT_EXPIRES_HOURS: ${JWT_EXPIRES_HOURS:-8}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGIN: ${APP_URL:-http://localhost:3000}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-5000}:5000"
+    volumes:
+      - uploads:/app/uploads
+    networks: [data, web]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    init: true
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    image: susms-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:8080"
+    networks: [web]
+    depends_on:
+      backend:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+volumes:
+  # Named volumes outlive the containers. Only "docker compose down -v" deletes them.
+  mysql_data:
+  uploads:
+
+networks:
+  # The frontend is not on this network, so it cannot reach MySQL at all.
+  data:
+  web:
