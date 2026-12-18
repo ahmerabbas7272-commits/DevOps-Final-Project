@@ -39,8 +39,8 @@ spec:
             - { name: APP_URL, value: "PUBLIC_URL" }
             - { name: CORS_ORIGIN, value: "PUBLIC_URL" }
           ports: [{ containerPort: 5000 }, { name: metrics, containerPort: 9464 }]
-          volumeMounts: [{ name: uploads, mountPath: /app/uploads }]
-          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: uploads, mountPath: /app/uploads }, { name: tmp, mountPath: /tmp }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           readinessProbe:
             httpGet: { path: /api/health, port: 5000 }
             periodSeconds: 5
@@ -52,4 +52,4 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { memory: 384Mi }
-      volumes: [{ name: uploads, persistentVolumeClaim: { claimName: uploads } }]
+      volumes: [{ name: uploads, persistentVolumeClaim: { claimName: uploads } }, { name: tmp, emptyDir: {} }]

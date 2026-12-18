@@ -25,11 +25,11 @@ spec:
         - name: frontend
           image: localhost:5001/susms-frontend:IMAGE_TAG
           ports: [{ containerPort: 8080 }]
-          volumeMounts: [{ name: nginx, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf }]
-          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: nginx, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf }, { name: tmp, mountPath: /tmp }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           readinessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 5 }
           livenessProbe: { httpGet: { path: /healthz, port: 8080 }, initialDelaySeconds: 10 }
           resources:
             requests: { cpu: 25m, memory: 32Mi }
             limits: { memory: 128Mi }
-      volumes: [{ name: nginx, configMap: { name: frontend-nginx } }]
+      volumes: [{ name: nginx, configMap: { name: frontend-nginx } }, { name: tmp, emptyDir: {} }]

@@ -17,6 +17,17 @@ pipeline {
   }
 
   stages {
+    stage('Check disk space') {
+      steps {
+        sh '''
+          free=$(df --output=avail -BM / | tail -1 | tr -dc 0-9)
+          echo "$free MB free"
+          # Below this, a build could fill the disk and Kubernetes would stop the live site.
+          [ "$free" -ge 3000 ] || { echo 'Not enough disk space for a safe build'; exit 1; }
+        '''
+      }
+    }
+
     stage('Validate configuration') {
       steps {
         sh '''
@@ -86,9 +97,9 @@ pipeline {
     stage('Build images') {
       steps {
         sh '''
-          docker build --target runtime -t $REGISTRY/susms-backend:$TAG backend
-          docker build --target migrate -t $REGISTRY/susms-migrate:$TAG backend
-          docker build -t $REGISTRY/susms-frontend:$TAG frontend
+          docker build --pull --target runtime -t $REGISTRY/susms-backend:$TAG backend
+          docker build --pull --target migrate -t $REGISTRY/susms-migrate:$TAG backend
+          docker build --pull -t $REGISTRY/susms-frontend:$TAG frontend
         '''
       }
     }
@@ -141,9 +152,12 @@ pipeline {
     stage('Playwright browser tests') {
       steps {
         sh '''
-          docker run --rm --network host --ipc host -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=1 -e BASE_URL=http://localhost \
-            -v "$WORKSPACE/e2e:/e2e" -w /e2e mcr.microsoft.com/playwright:v1.66.1-noble \
-            sh -c 'npm ci --no-audit --no-fund && npx playwright test'
+          rm -rf e2e/results e2e/playwright-report e2e/test-results
+          name=susms-e2e
+          docker rm -f $name >/dev/null 2>&1 || true
+          docker build -t $name e2e
+          trap 'for d in results playwright-report test-results; do docker cp $name:/e2e/$d e2e/ || true; done; docker rm -f $name' EXIT
+          docker run --name $name --network host --ipc host -e CI=1 -e BASE_URL=http://localhost $name
         '''
       }
       post {
@@ -176,9 +190,15 @@ pipeline {
         }
       }
     }
-    success { sh 'echo $TAG > /var/lib/jenkins/last-good-release' }
+    success {
+      sh '''
+        previous=$(cat /var/lib/jenkins/last-good-release 2>/dev/null || true)
+        echo $TAG > /var/lib/jenkins/last-good-release
+        bash jenkins/prune-registry.sh $TAG $previous
+      '''
+    }
     cleanup {
-      // The registry keeps every release. These are only local copies and old build layers.
+      // The registry keeps this release and the one before it. These are only local copies and old build layers.
       sh '''
         for image in backend migrate frontend; do docker rmi $REGISTRY/susms-$image:$TAG 2>/dev/null || true; done
         docker image prune -f >/dev/null

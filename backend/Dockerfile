@@ -2,7 +2,7 @@
 
 # ---- Base: Prisma needs OpenSSL on Alpine ----
 FROM node:24-alpine AS base
-RUN apk add --no-cache openssl
+RUN apk upgrade --no-cache && apk add --no-cache openssl
 WORKDIR /app
 
 # ---- All dependencies, for building, testing and migrating ----
@@ -36,6 +36,8 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/dist/src ./dist/src
 RUN mkdir -p uploads && chown node:node uploads
+# The API only needs node itself. Package managers would be extra attack surface.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn-*
 USER node
 EXPOSE 5000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \

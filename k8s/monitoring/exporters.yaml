@@ -18,7 +18,7 @@ spec:
             - --path.rootfs=/host
             - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|snap|var/lib/(docker|kubelet|rancher))($|/)
           volumeMounts: [{ name: root, mountPath: /host, readOnly: true, mountPropagation: HostToContainer }]
-          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           resources:
             requests: { cpu: 20m, memory: 24Mi }
             limits: { memory: 96Mi }
@@ -74,7 +74,7 @@ spec:
           image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0
           args: ["--resources=nodes,pods,services,namespaces,persistentvolumeclaims,deployments,daemonsets,statefulsets,replicasets,jobs"]
           ports: [{ containerPort: 8080 }]
-          securityContext: { runAsNonRoot: true, runAsUser: 65534, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          securityContext: { runAsNonRoot: true, runAsUser: 65534, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           resources:
             requests: { cpu: 10m, memory: 32Mi }
             limits: { memory: 128Mi }

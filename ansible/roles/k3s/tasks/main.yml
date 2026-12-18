@@ -53,7 +53,7 @@
       services:
         registry:
           image: registry:3
-          environment: { OTEL_TRACES_EXPORTER: none }
+          environment: { OTEL_TRACES_EXPORTER: none, REGISTRY_STORAGE_DELETE_ENABLED: "true" }
           ports: ["127.0.0.1:5001:5000", "{{ private_ip }}:5001:5000"]
           volumes: ["data:/var/lib/registry"]
           restart: unless-stopped

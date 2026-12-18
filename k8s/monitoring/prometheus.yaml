@@ -63,7 +63,7 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /etc/prometheus }
             - { name: data, mountPath: /prometheus }
-          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           readinessProbe: { httpGet: { path: /prometheus/-/ready, port: 9090 } }
           resources:
             requests: { cpu: 50m, memory: 200Mi }

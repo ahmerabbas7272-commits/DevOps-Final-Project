@@ -17,8 +17,8 @@
     state: directory
     mode: "0700"
 
-- name: Create a 4 GB swap file
-  ansible.builtin.shell: fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile
+- name: Create a 2 GB swap file
+  ansible.builtin.shell: fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile
   args: { creates: /swapfile }
 
 - name: Keep the swap file across restarts
