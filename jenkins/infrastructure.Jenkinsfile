@@ -9,6 +9,7 @@ pipeline {
   environment {
     TF_PLUGIN_CACHE_DIR = '/var/lib/jenkins/terraform'
     TF_IN_AUTOMATION = '1'
+    KUBECONFIG = '/var/lib/jenkins/.kube/config'
   }
 
   stages {
