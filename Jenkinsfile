@@ -77,7 +77,7 @@ pipeline {
             docker run --rm --network host -u "$(id -u):$(id -g)" -e SONAR_TOKEN \
               -e SONAR_HOST_URL=http://localhost:9000/sonarqube -e SONAR_USER_HOME=/tmp/sonar \
               -v "$WORKSPACE:/usr/src" sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0 \
-              -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=600
+              -Dsonar.working.directory=.scannerwork -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=600
           '''
         }
       }
