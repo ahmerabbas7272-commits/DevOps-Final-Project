@@ -11,7 +11,7 @@
       changed_when: false
 
     - name: Read the Grafana login
-      ansible.builtin.command: kubectl -n monitoring get secret grafana-admin -o json
+      ansible.builtin.command: kubectl -n monitoring get secret grafana-login -o json
       register: grafana_secret
       changed_when: false
       no_log: true

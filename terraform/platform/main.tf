@@ -27,6 +27,16 @@ provider "kubernetes" {
   config_path = "~/.kube/config"
 }
 
+# The login shared by the tools. Jenkins passes it in from its credentials.
+variable "login_user" {
+  type = string
+}
+
+variable "login_password" {
+  type      = string
+  sensitive = true
+}
+
 resource "kubernetes_namespace_v1" "this" {
   for_each = toset(["susms", "monitoring"])
 
@@ -46,7 +56,6 @@ resource "random_password" "this" {
     mysql_app  = 32
     mysql_root = 32
     jwt        = 64
-    grafana    = 24
   }
 
   length  = each.value
@@ -86,12 +95,12 @@ resource "kubernetes_secret_v1" "backend" {
 
 resource "kubernetes_secret_v1" "grafana" {
   metadata {
-    name      = "grafana-admin"
+    name      = "grafana-login"
     namespace = kubernetes_namespace_v1.this["monitoring"].metadata[0].name
   }
 
   data = {
-    GF_SECURITY_ADMIN_USER     = "admin"
-    GF_SECURITY_ADMIN_PASSWORD = random_password.this["grafana"].result
+    GF_SECURITY_ADMIN_USER     = var.login_user
+    GF_SECURITY_ADMIN_PASSWORD = var.login_password
   }
 }

@@ -132,11 +132,13 @@ pipeline {
 
     stage('Terraform: cluster resources') {
       steps {
-        sh '''
-          cd terraform/platform
-          terraform init -input=false
-          terraform apply -input=false -auto-approve
-        '''
+        withCredentials([usernamePassword(credentialsId: 'tools-login', usernameVariable: 'TF_VAR_login_user', passwordVariable: 'TF_VAR_login_password')]) {
+          sh '''
+            cd terraform/platform
+            terraform init -input=false
+            terraform apply -input=false -auto-approve
+          '''
+        }
       }
     }
 

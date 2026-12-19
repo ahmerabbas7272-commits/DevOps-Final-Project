@@ -7,7 +7,7 @@ jenkins:
     local:
       allowsSignup: false
       users:
-        - id: admin
+        - id: "{{ login_user }}"
           password: "${JENKINS_ADMIN_PASSWORD}"
   authorizationStrategy:
     loggedInUsersCanDoAnything: { allowAnonymousRead: false }
@@ -21,6 +21,7 @@ credentials:
     domainCredentials:
       - credentials:
           - string: { scope: GLOBAL, id: sonar-token, secret: "${SONAR_TOKEN}", description: SonarQube analysis token }
+          - usernamePassword: { scope: GLOBAL, id: tools-login, username: "{{ login_user }}", password: "${JENKINS_ADMIN_PASSWORD}", description: Shared login of the tools }
 
 unclassified:
   location:

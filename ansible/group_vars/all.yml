@@ -1,2 +1,4 @@
 k3s_version: v1.37.4+k3s1
 sonar_scanner_version: 8.5.0.16571
+# The same login opens Jenkins, SonarQube, Grafana and Prometheus.
+login_user: tree123

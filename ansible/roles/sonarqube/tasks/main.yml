@@ -72,6 +72,38 @@
   when: not (sonar_login.json.valid | default(false))
   no_log: true
 
+- name: Read the shared password
+  ansible.builtin.slurp: { src: "{{ secrets_dir }}/login" }
+  register: login_password
+  no_log: true
+
+- name: Check whether the shared login already works
+  ansible.builtin.uri:
+    url: http://localhost:9000/sonarqube/api/authentication/validate
+    url_username: "{{ login_user }}"
+    url_password: "{{ login_password.content | b64decode | trim }}"
+    force_basic_auth: true
+    status_code: [200, 401]
+  register: shared_login
+  no_log: true
+
+# The built-in "admin" account stays, because this playbook uses it.
+- name: Create the shared login as an administrator
+  ansible.builtin.uri:
+    url: "http://localhost:9000/sonarqube/api/{{ item.path }}"
+    method: POST
+    url_username: admin
+    url_password: "{{ sonar_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: "{{ item.body }}"
+    status_code: [200, 204]
+  loop:
+    - { path: users/create, body: { login: "{{ login_user }}", name: "{{ login_user }}", password: "{{ login_password.content | b64decode | trim }}" } }
+    - { path: user_groups/add_user, body: { login: "{{ login_user }}", name: sonar-administrators } }
+  when: not (shared_login.json.valid | default(false))
+  no_log: true
+
 - name: Look for the Jenkins access token
   ansible.builtin.stat: { path: "{{ secrets_dir }}/sonar_token" }
   register: sonar_token_file

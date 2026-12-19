@@ -21,6 +21,16 @@
     state: directory
     mode: "0700"
 
+# One password for every tool: a fixed start, then a random word and number that only exist on this server.
+- name: Generate the shared password
+  ansible.builtin.shell: |
+    umask 077
+    python3 -c "
+    import secrets
+    word = ''.join(secrets.choice('bdfgklmnprstvz') + secrets.choice('aeiou') for _ in range(4)).capitalize()
+    print(f'Tree555-{word}-{secrets.randbelow(90) + 10}')" > {{ secrets_dir }}/login
+  args: { creates: "{{ secrets_dir }}/login" }
+
 - name: Create a 2 GB swap file
   ansible.builtin.shell: fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile
   args: { creates: /swapfile }

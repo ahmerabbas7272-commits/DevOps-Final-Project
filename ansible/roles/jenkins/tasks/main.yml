@@ -36,11 +36,6 @@
     mode: "0700"
   loop: [casc, casc-secrets, .kube, .ssh, plugins, terraform, trivy-cache]
 
-- name: Generate the administrator password
-  ansible.builtin.set_fact:
-    jenkins_admin_password: "{{ lookup('password', secrets_dir + '/jenkins_admin length=24 chars=ascii_letters,digits') }}"
-  no_log: true
-
 - name: Give Jenkins its secrets
   ansible.builtin.copy:
     remote_src: true
@@ -50,7 +45,7 @@
     group: jenkins
     mode: "0600"
   loop:
-    - { src: "{{ secrets_dir }}/jenkins_admin", dest: casc-secrets/JENKINS_ADMIN_PASSWORD }
+    - { src: "{{ secrets_dir }}/login", dest: casc-secrets/JENKINS_ADMIN_PASSWORD }
     - { src: "{{ secrets_dir }}/sonar_token", dest: casc-secrets/SONAR_TOKEN }
     - { src: /etc/rancher/k3s/k3s.yaml, dest: .kube/config }
     - { src: /var/lib/rancher/k3s/server/node-token, dest: .kube/node-token }

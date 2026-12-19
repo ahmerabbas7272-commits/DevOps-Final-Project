@@ -1,15 +1,18 @@
-- name: Generate the Prometheus password
-  ansible.builtin.set_fact:
-    prometheus_password: "{{ lookup('password', secrets_dir + '/prometheus length=24 chars=ascii_letters,digits') }}"
+# Prometheus has no login of its own. The salt comes from the password, so the result only changes with it.
+- name: Hash the Prometheus password
+  ansible.builtin.shell: openssl passwd -6 -salt "$(sha256sum < {{ secrets_dir }}/login | head -c 16)" -stdin < {{ secrets_dir }}/login
+  register: prometheus_hash
+  changed_when: false
   no_log: true
 
-# Prometheus has no login of its own.
 - name: Create the Prometheus login
-  ansible.builtin.shell: |
-    hash=$(openssl passwd -6 -stdin < {{ secrets_dir }}/prometheus) &&
-    install -m 640 -o root -g www-data /dev/null /etc/nginx/prometheus.htpasswd &&
-    echo "admin:$hash" > /etc/nginx/prometheus.htpasswd
-  args: { creates: /etc/nginx/prometheus.htpasswd }
+  ansible.builtin.copy:
+    dest: /etc/nginx/prometheus.htpasswd
+    content: "{{ login_user }}:{{ prometheus_hash.stdout }}\n"
+    owner: root
+    group: www-data
+    mode: "0640"
+  no_log: true
 
 - name: Configure the single public entrance
   ansible.builtin.template:
