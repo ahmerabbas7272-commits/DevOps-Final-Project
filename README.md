@@ -55,7 +55,7 @@ Nothing else is done by hand. The passwords are generated on the server; show th
 
 **Change the server configuration, or add EC2 workers.** Run the `susms-infrastructure` job in Jenkins. The worker stages need an IAM role with EC2 permissions attached to the server, and are skipped without one. The frontend and Grafana move to the workers with the next release.
 
-If the server's public address changes after a stop and start, run `bootstrap.sh` again. An Elastic IP avoids this.
+The same job gives the server a fixed public address (Elastic IP). Run `bootstrap.sh` again after the address changes, so that Jenkins and the application know the new one.
 
 ## 1. Introduction
 

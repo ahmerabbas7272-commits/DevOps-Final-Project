@@ -1,4 +1,4 @@
-# Extra EC2 instances that join the cluster as worker nodes.
+# Extra EC2 instances that join the cluster as worker nodes, and a fixed address for the main server.
 # Run by the "susms-infrastructure" Jenkins job, which then joins them with Ansible.
 # AWS access comes from the IAM role attached to the Jenkins server, so there are no keys to store.
 
@@ -87,6 +87,17 @@ resource "aws_network_interface_sg_attachment" "control" {
   network_interface_id = data.aws_instance.control.network_interface_id
 }
 
+# A fixed public address for the main server. Without it, the address changes after every stop and start.
+resource "aws_eip" "control" {
+  domain = "vpc"
+  tags   = { Name = "susms" }
+}
+
+resource "aws_eip_association" "control" {
+  allocation_id = aws_eip.control.id
+  instance_id   = data.aws_instance.control.id
+}
+
 resource "aws_key_pair" "workers" {
   key_name   = "susms-workers"
   public_key = var.ssh_public_key
@@ -118,6 +129,10 @@ resource "aws_instance" "worker" {
   lifecycle {
     ignore_changes = [ami]
   }
+}
+
+output "public_ip" {
+  value = aws_eip.control.public_ip
 }
 
 output "worker_ips" {
