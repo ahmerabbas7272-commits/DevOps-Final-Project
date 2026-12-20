@@ -87,6 +87,30 @@ resource "aws_network_interface_sg_attachment" "control" {
   network_interface_id = data.aws_instance.control.network_interface_id
 }
 
+# Opens the tools that have their own login on their own ports, on the main server only.
+# Prometheus (30090) is left out: it asks for a password only behind nginx, on port 80.
+resource "aws_security_group" "web" {
+  name        = "susms-web"
+  description = "Direct access to the SUSMS tools by port"
+  vpc_id      = data.aws_subnet.control.vpc_id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "web" {
+  for_each = { jenkins = 8080, application = 30080, grafana = 30300 }
+
+  security_group_id = aws_security_group.web.id
+  description       = each.key
+  cidr_ipv4         = "0.0.0.0/0"
+  from_port         = each.value
+  to_port           = each.value
+  ip_protocol       = "tcp"
+}
+
+resource "aws_network_interface_sg_attachment" "web" {
+  security_group_id    = aws_security_group.web.id
+  network_interface_id = data.aws_instance.control.network_interface_id
+}
+
 # A fixed public address for the main server. Without it, the address changes after every stop and start.
 resource "aws_eip" "control" {
   domain = "vpc"
